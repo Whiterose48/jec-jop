@@ -1,0 +1,42 @@
+{
+  "name": "sql-tutor-mvp",
+  "version": "1.0.0",
+  "description": "Web-based SQL tutoring system with DuckDB-Wasm",
+  "type": "module",
+  "main": "src/index.jsx",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "vite",
+    "build:ghpages": "VITE_BASE_PATH=/Project_1_ITS-SQL/ vite build",
+    "deploy:ghpages": "npm run build:ghpages && npx gh-pages -d dist"
+  },
+  "keywords": [
+    "sql",
+    "education",
+    "duckdb",
+    "tutoring"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@duckdb/duckdb-wasm": "^1.28.0",
+    "@monaco-editor/react": "^4.5.0",
+    "apache-arrow": "^17.0.0",
+    "firebase": "^12.10.0",
+    "flatbuffers": "^24.0.0",
+    "json-bignum": "^0.0.3",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "tslib": "^2.8.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/forms": "^0.5.7",
+    "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.16",
+    "postcss": "^8.4.31",
+    "tailwindcss": "^3.3.6",
+    "vite": "^5.0.8"
+  }
+}
