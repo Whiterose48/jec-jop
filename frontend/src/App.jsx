@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from 'react';
 import Header from './components/Header';
 import Home from './components/Home';
 import Courses from './components/Courses';
@@ -11,16 +11,18 @@ import RightPanel from './components/RightPanel';
 import MySubmissions from './components/MySubmissions';
 import Tabs from './components/Tabs';
 import FeedbackOverlay from './components/FeedbackOverlay';
-import InstructorDashboard from './components/InstructorDashboard';
-import CourseManagement from './components/CourseManagement';
-import ProblemManagement from './components/ProblemManagement';
-import AdminPanel from './components/AdminPanel';
 import { dbManager } from './lib/db-manager';
 import { problems } from './lib/problems';
 import { Verifier } from './lib/verifier';
 import { HintEngine } from './lib/hint-engine';
- 
-import botIcon from './assets/bot.png'; 
+
+import botIcon from './assets/bot.png';
+
+// Lazy-load heavy admin/instructor components
+const InstructorDashboard = lazy(() => import('./components/InstructorDashboard'));
+const CourseManagement = lazy(() => import('./components/CourseManagement'));
+const ProblemManagement = lazy(() => import('./components/ProblemManagement'));
+const AdminPanel = lazy(() => import('./components/AdminPanel')); 
 
 export default function App() {
   const isFreshEntry = !sessionStorage.getItem('is_initialized');
@@ -93,17 +95,23 @@ export default function App() {
     if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
   }, [navigateTo]);
 
-  const handleLogin = (user, error) => {
+  const handleLogin = (userOrNull, error) => {
     if (error) {
       setLoginError(error);
       return;
     }
-    if (user) {
-      setUser(user);
+    if (userOrNull) {
+      // Build consistent userData from backend response
+      const userData = {
+        ...userOrNull,
+        id: userOrNull.student_id || userOrNull.email?.split('@')[0] || 'guest',
+        displayId: (userOrNull.student_id || userOrNull.email?.split('@')[0] || '').toUpperCase(),
+      };
+      setUser(userData);
       setShowLoginModal(false);
       setLoginError('');
       navigateTo('home');
-      sessionStorage.setItem('userData', JSON.stringify(user));
+      sessionStorage.setItem('userData', JSON.stringify(userData));
       sessionStorage.setItem('isLoggedIn', 'true');
     }
   };
@@ -253,7 +261,7 @@ export default function App() {
     resetTimer(); 
     setOverlay({ visible: true, status: 'loading', message: 'Validating Query...' });
     try {
-      const result = await new Verifier().verify(code, problemData.goldenQuery);
+      const result = await new Verifier().verify(code, problemData.goldenQuery, problemData);
       const hasSemicolon = code.trim().endsWith(';');
       const isPassed = result.success && hasSemicolon;
       
@@ -374,10 +382,10 @@ export default function App() {
             {currentPage === 'courses' && <Courses onNavigate={navigateTo} user={user} />}
             {currentPage === 'coursetext' && <CourseText onNavigate={navigateTo} user={user} />}
             {currentPage === 'dashboard' && <Dashboard onNavigate={navigateTo} user={user} />}
-            {currentPage === 'instructor' && <InstructorDashboard onNavigate={navigateTo} user={user} />}
-            {currentPage === 'coursemanage' && <CourseManagement onNavigate={navigateTo} />}
-            {currentPage === 'problems' && <ProblemManagement onNavigate={navigateTo} />}
-            {currentPage === 'admin' && <AdminPanel onNavigate={navigateTo} />}
+            {currentPage === 'instructor' && <Suspense fallback={<FeedbackOverlay isVisible={true} />}><InstructorDashboard onNavigate={navigateTo} user={user} /></Suspense>}
+            {currentPage === 'coursemanage' && <Suspense fallback={<FeedbackOverlay isVisible={true} />}><CourseManagement onNavigate={navigateTo} /></Suspense>}
+            {currentPage === 'problems' && <Suspense fallback={<FeedbackOverlay isVisible={true} />}><ProblemManagement onNavigate={navigateTo} /></Suspense>}
+            {currentPage === 'admin' && <Suspense fallback={<FeedbackOverlay isVisible={true} />}><AdminPanel onNavigate={navigateTo} /></Suspense>}
             {currentPage === 'workspace' && problemData && (
               <div className="animate-in fade-in zoom-in-95 duration-300 pb-32">
                 <div className="mb-10 flex items-center justify-between">

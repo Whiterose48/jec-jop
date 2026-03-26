@@ -1,9 +1,8 @@
 """
 Authentication endpoints.
 
-POST /api/auth/google    — Exchange Google access token for JWT (เดิม)
-POST /api/auth/register  — สมัครสมาชิกด้วย username/password
-POST /api/auth/login     — เข้าสู่ระบบด้วย username/password
+POST /api/auth/register  — สมัครสมาชิกด้วย email/password/ชื่อ/นามสกุล/สาขา
+POST /api/auth/login     — เข้าสู่ระบบด้วย email/password
 GET  /api/auth/me        — Get current user info
 POST /api/auth/activity  — Log user activity
 """
@@ -12,39 +11,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.schemas.user import GoogleTokenPayload, UserOut
 from app.schemas.auth import RegisterRequest, LoginRequest, ActivityRequest, AuthResponse, UserResponse
-from app.services.auth_service import google_login, register_user, login_user, create_token
+from app.services.auth_service import register_user, login_user, create_token
 from app.middleware.auth import get_current_user
 from app.models.user import User
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
-# ── POST /api/auth/google (เดิม — ไม่แตะ) ────────────────────
-@router.post("/google")
-async def login_with_google(
-    payload: GoogleTokenPayload,
-    db: AsyncSession = Depends(get_db),
-):
-    """
-    Exchange a Google OAuth access token for a platform JWT.
-    Frontend sends the access_token obtained from Google Identity Services.
-    Backend verifies it, creates/finds user, returns JWT.
-    """
-    try:
-        result = await google_login(payload.access_token, db, requested_role=payload.role)
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Authentication failed: {str(e)}")
-
-
 # ── POST /api/auth/register ───────────────────────────────────
 @router.post("/register", response_model=AuthResponse)
 async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
-    """สมัครสมาชิกด้วย username / password / email / name / modules"""
+    """สมัครสมาชิกด้วย email / password / first_name / last_name / branch"""
     try:
         user = await register_user(db, body)
     except ValueError as e:
@@ -56,11 +34,13 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         token=token,
         user=UserResponse(
             id=user.id,
-            username=user.username,
             email=user.email,
             name=user.name,
+            first_name=user.first_name,
+            last_name=user.last_name,
+            student_id=user.student_id,
+            branch=user.branch,
             role=user.role.value,
-            modules=user.modules_list(),
         ),
     )
 
@@ -68,7 +48,7 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
 # ── POST /api/auth/login ──────────────────────────────────────
 @router.post("/login", response_model=AuthResponse)
 async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
-    """เข้าสู่ระบบด้วย username / password"""
+    """เข้าสู่ระบบด้วย email / password"""
     try:
         user = await login_user(db, body)
     except ValueError as e:
@@ -80,20 +60,31 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
         token=token,
         user=UserResponse(
             id=user.id,
-            username=user.username,
             email=user.email,
             name=user.name,
+            first_name=user.first_name,
+            last_name=user.last_name,
+            student_id=user.student_id,
+            branch=user.branch,
             role=user.role.value,
-            modules=user.modules_list(),
         ),
     )
 
 
-# ── GET /api/auth/me (เดิม — ไม่แตะ) ────────────────────────
-@router.get("/me", response_model=UserOut)
+# ── GET /api/auth/me ─────────────────────────────────────────
+@router.get("/me")
 async def get_me(user: User = Depends(get_current_user)):
     """Return the currently authenticated user."""
-    return user
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        first_name=user.first_name,
+        last_name=user.last_name,
+        student_id=user.student_id,
+        branch=user.branch,
+        role=user.role.value,
+    )
 
 
 # ── POST /api/auth/activity ───────────────────────────────────
@@ -103,15 +94,7 @@ async def log_activity(
     request: Request,
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Frontend เรียกทุกครั้งที่:
-    - เปิดหน้าใหม่          → event_type="page_view",            page="/exercises"
-    - ส่งโจทย์              → event_type="exercise_submit",       exercise_id=5, score=90
-    - ใช้ hint              → event_type="hint_used",             note="hint #2"
-    - เพิ่ม recommendation  → event_type="recommendation_added",  note="..."
-    - logout               → event_type="logout"
-    """
-    # TODO: บันทึกลง activity_log table และ sync Google Sheets
+    """Log user activity events."""
     print(
         f"[activity] user={current_user.username} "
         f"event={body.event_type} page={body.page} "

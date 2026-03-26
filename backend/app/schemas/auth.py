@@ -8,21 +8,19 @@ from app.models.user import Role
 
 # ── Request schemas ───────────────────────────────────────────
 class RegisterRequest(BaseModel):
-    username: str
-    password: str
     email: EmailStr
-    name: str
+    password: str
+    first_name: str
+    last_name: str
+    branch: str  # "dsba" | "it" | "ait"
     role: Role = Role.STUDENT
-    modules: list[str] = []
 
-    @field_validator("username")
+    @field_validator("email")
     @classmethod
-    def username_valid(cls, v: str) -> str:
-        v = v.strip()
-        if len(v) < 3:
-            raise ValueError("Username ต้องมีอย่างน้อย 3 ตัวอักษร")
-        if len(v) > 50:
-            raise ValueError("Username ยาวเกินไป (max 50)")
+    def email_must_be_kmitl(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not v.endswith("@kmitl.ac.th"):
+            raise ValueError("ใช้ได้เฉพาะอีเมล @kmitl.ac.th เท่านั้น")
         return v
 
     @field_validator("password")
@@ -32,17 +30,33 @@ class RegisterRequest(BaseModel):
             raise ValueError("Password ต้องมีอย่างน้อย 6 ตัวอักษร")
         return v
 
-    @field_validator("name")
+    @field_validator("first_name")
     @classmethod
-    def name_valid(cls, v: str) -> str:
+    def first_name_valid(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("กรุณากรอกชื่อ-นามสกุล")
+            raise ValueError("กรุณากรอกชื่อ")
+        return v
+
+    @field_validator("last_name")
+    @classmethod
+    def last_name_valid(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("กรุณากรอกนามสกุล")
+        return v
+
+    @field_validator("branch")
+    @classmethod
+    def branch_valid(cls, v: str) -> str:
+        v = v.strip().lower()
+        if v not in ("dsba", "it", "ait"):
+            raise ValueError("สาขาต้องเป็น dsba, it, หรือ ait")
         return v
 
 
 class LoginRequest(BaseModel):
-    username: str
+    email: EmailStr
     password: str
 
 
@@ -57,11 +71,13 @@ class ActivityRequest(BaseModel):
 # ── Response schemas ──────────────────────────────────────────
 class UserResponse(BaseModel):
     id: int
-    username: str
     email: str
     name: str
+    first_name: str
+    last_name: str
+    student_id: Optional[str] = None
+    branch: Optional[str] = None
     role: str
-    modules: list[str]
 
     model_config = {"from_attributes": True}
 

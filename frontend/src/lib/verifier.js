@@ -1,190 +1,449 @@
 /**
- * Deterministic Query Verifier
- * Compares student query results with expected (golden) query results
+ * Deterministic Query Verifier v2
+ * 
+ * Compares student query results with golden query results.
+ * Supports:
+ *  - Order-sensitive comparison (when ORDER BY is required)
+ *  - Order-independent comparison (set equality)
+ *  - Flexible column alias matching (compare data, not just names)
+ *  - Constraint checking (DISTINCT, JOIN type, specific keywords)
+ *  - Robust NULL, numeric decimal, bigint, and date normalization
  */
 
 import { dbManager } from './db-manager.js';
 
 export class Verifier {
-    async verify(studentQuery, goldenQuery) {
+    /**
+     * Main verify method.
+     * @param {string} studentQuery - The student's SQL query
+     * @param {string} goldenQuery - The expected (golden) SQL query
+     * @param {object} [problem] - Optional problem metadata with constraints & orderSensitive flag
+     * @returns {Promise<object>} Verification result
+     */
+    async verify(studentQuery, goldenQuery, problem = null) {
         try {
-            // Normalize queries - remove semicolons and extra whitespace
-            const normalizeQuery = (query) => {
-                return query
-                    .trim()
-                    .replace(/;+\s*$/, '') // Remove trailing semicolons
-                    .replace(/\s+/g, ' '); // Normalize whitespace
-            };
-
-            const normalizedStudent = normalizeQuery(studentQuery);
-            const normalizedGolden = normalizeQuery(goldenQuery);
-
-            console.log('🔍 Verifying query...');
-            console.log('📝 Student:', normalizedStudent);
-            console.log('⭐ Golden:', normalizedGolden);
+            const normalizedStudent = this.normalizeQuery(studentQuery);
+            const normalizedGolden = this.normalizeQuery(goldenQuery);
 
             // Execute both queries
-            const goldenResult = await dbManager.executeQuery(normalizedGolden);
-            const studentResult = await dbManager.executeQuery(normalizedStudent);
+            let goldenResult, studentResult;
+            try {
+                goldenResult = await dbManager.executeQuery(normalizedGolden);
+            } catch (err) {
+                console.error('❌ Golden query execution error:', err);
+                return this.errorResult('ระบบไม่สามารถรัน Golden Query ได้: ' + err.message);
+            }
 
-            console.log('📊 Golden result:', goldenResult.rows.length, 'rows');
-            console.log('📊 Student result:', studentResult.rows.length, 'rows');
+            try {
+                studentResult = await dbManager.executeQuery(normalizedStudent);
+            } catch (err) {
+                return {
+                    success: false,
+                    error: err.message,
+                    studentResult: null,
+                    goldenResult,
+                    comparison: null
+                };
+            }
+
+            // Determine if order matters
+            const orderSensitive = problem?.orderSensitive !== undefined
+                ? problem.orderSensitive
+                : /ORDER\s+BY/i.test(goldenQuery);
 
             // Compare results
-            const comparison = this.compareResults(studentResult, goldenResult);
-            
-            console.log('✓ Comparison result:', comparison.isMatch);
-            console.log('   Details:', {
-                columnCountMatch: comparison.columnCountMatch,
-                columnNamesMatch: comparison.columnNamesMatch,
-                rowCountMatch: comparison.rowCountMatch,
-                dataMatch: comparison.dataMatch
-            });
-            
-            const result = {
-                success: comparison.isMatch,
+            const comparison = this.compareResults(studentResult, goldenResult, orderSensitive);
+
+            // Check constraints (if problem provides them)
+            const constraintResults = this.checkConstraints(normalizedStudent, problem);
+            if (constraintResults.length > 0) {
+                comparison.constraintViolations = constraintResults;
+                comparison.constraintsPass = false;
+            } else {
+                comparison.constraintsPass = true;
+            }
+
+            // Overall success: data must match AND constraints must pass
+            const success = comparison.isMatch && comparison.constraintsPass;
+
+            return {
+                success,
                 studentResult,
                 goldenResult,
                 comparison
             };
-            console.log('🎯 Verifier returning:', {
-                success: result.success,
-                studentResult: {
-                    columns: result.studentResult?.columns?.length,
-                    rows: result.studentResult?.rows?.length
-                }
-            });
-            return result;
         } catch (error) {
             console.error('❌ Verification error:', error);
-            return {
-                success: false,
-                error: error.message,
-                studentResult: null,
-                goldenResult: null,
-                comparison: null
-            };
+            return this.errorResult(error.message);
         }
     }
 
-    compareResults(studentResult, goldenResult) {
+    // ─── Query Normalization ─────────────────────────────────
+
+    normalizeQuery(query) {
+        return query
+            .trim()
+            .replace(/;+\s*$/, '')   // Remove trailing semicolons
+            .replace(/\s+/g, ' ');   // Normalize whitespace
+    }
+
+    // ─── Result Comparison ───────────────────────────────────
+
+    compareResults(studentResult, goldenResult, orderSensitive) {
         const comparison = {
             isMatch: false,
             columnCountMatch: false,
             columnNamesMatch: false,
             rowCountMatch: false,
             dataMatch: false,
+            orderMatch: true,
             details: {}
         };
 
-        // Check column count
-        comparison.columnCountMatch = 
-            studentResult.columns.length === goldenResult.columns.length;
-        comparison.details.studentColumnCount = studentResult.columns.length;
-        comparison.details.goldenColumnCount = goldenResult.columns.length;
+        const studentCols = studentResult.columns || [];
+        const goldenCols = goldenResult.columns || [];
 
-        // Check column names (case-insensitive, order-independent)
-        const studentCols = [...studentResult.columns].map(c => c.toLowerCase()).sort();
-        const goldenCols = [...goldenResult.columns].map(c => c.toLowerCase()).sort();
-        comparison.columnNamesMatch = 
-            JSON.stringify(studentCols) === JSON.stringify(goldenCols);
-        comparison.details.studentColumns = studentResult.columns;
-        comparison.details.goldenColumns = goldenResult.columns;
+        // Column count
+        comparison.columnCountMatch = studentCols.length === goldenCols.length;
+        comparison.details.studentColumnCount = studentCols.length;
+        comparison.details.goldenColumnCount = goldenCols.length;
+        comparison.details.studentColumns = studentCols;
+        comparison.details.goldenColumns = goldenCols;
 
-        // Check row count
-        comparison.rowCountMatch = 
+        // Column name matching (case-insensitive, sorted)
+        const sortedStudentCols = [...studentCols].map(c => c.toLowerCase()).sort();
+        const sortedGoldenCols = [...goldenCols].map(c => c.toLowerCase()).sort();
+        comparison.columnNamesMatch =
+            JSON.stringify(sortedStudentCols) === JSON.stringify(sortedGoldenCols);
+
+        // Row count
+        comparison.rowCountMatch =
             studentResult.rows.length === goldenResult.rows.length;
         comparison.details.studentRowCount = studentResult.rows.length;
         comparison.details.goldenRowCount = goldenResult.rows.length;
 
-        // If basic structure matches, compare data
+        // If column count doesn't match, try data-level comparison anyway
+        // (student might use different aliases but correct data)
         if (comparison.columnCountMatch && comparison.rowCountMatch) {
-            // When column names match OR only differ by case, compare data
-            comparison.dataMatch = this.compareData(studentResult, goldenResult);
-            // If column names don't match exactly but data matches, still mark columns as matching
-            if (comparison.dataMatch && !comparison.columnNamesMatch) {
-                comparison.columnNamesMatch = true;
+            if (comparison.columnNamesMatch) {
+                // Columns match — compare data directly
+                comparison.dataMatch = this.compareData(
+                    studentResult, goldenResult, orderSensitive
+                );
+            } else {
+                // Column names differ — try positional comparison (by column index)
+                comparison.dataMatch = this.compareDataPositional(
+                    studentResult, goldenResult, orderSensitive
+                );
+                // If data matches positionally, treat column names as acceptable
+                if (comparison.dataMatch) {
+                    comparison.columnNamesMatch = true;
+                }
             }
+
+            // Track order match separately for ORDER BY problems
+            if (orderSensitive && comparison.dataMatch) {
+                comparison.orderMatch = this.checkOrder(studentResult, goldenResult);
+                if (!comparison.orderMatch) {
+                    comparison.dataMatch = false;
+                }
+            }
+        } else if (comparison.columnCountMatch && !comparison.rowCountMatch) {
+            // Same columns, different row count — still no match, but useful for hints
+            comparison.dataMatch = false;
         }
 
-        // Overall match
-        comparison.isMatch = 
-            comparison.columnCountMatch && 
-            comparison.columnNamesMatch && 
-            comparison.rowCountMatch && 
+        // Overall data match
+        comparison.isMatch =
+            comparison.columnCountMatch &&
+            comparison.rowCountMatch &&
             comparison.dataMatch;
 
         return comparison;
     }
 
-    compareData(studentResult, goldenResult) {
+    // ─── Data Comparison (by column name) ────────────────────
+
+    compareData(studentResult, goldenResult, orderSensitive) {
         if (studentResult.rows.length === 0 && goldenResult.rows.length === 0) {
             return true;
         }
-
         if (studentResult.rows.length !== goldenResult.rows.length) {
             return false;
         }
 
         try {
-            // Normalize and compare rows
-            // Handle NULL values, numeric conversions, and case-insensitive keys
-            const normalizeRow = (row) => {
-                const normalized = {};
-                for (const key in row) {
-                    let val = row[key];
-                    const lowerKey = key.toLowerCase();
-                    // Convert null/undefined to string
-                    if (val === null || val === undefined) {
-                        normalized[lowerKey] = 'NULL';
-                    } else if (typeof val === 'number') {
-                        // Round to 4 decimal places to avoid floating point issues
-                        normalized[lowerKey] = parseFloat(val.toFixed(4)).toString();
-                    } else if (typeof val === 'bigint') {
-                        normalized[lowerKey] = val.toString();
-                    } else {
-                        normalized[lowerKey] = String(val).trim();
-                    }
-                }
-                return normalized;
-            };
+            const normalizedStudent = studentResult.rows.map(r => this.normalizeRow(r));
+            const normalizedGolden = goldenResult.rows.map(r => this.normalizeRow(r));
 
-            // Normalize all rows
-            const normalizedStudent = studentResult.rows.map(normalizeRow);
-            const normalizedGolden = goldenResult.rows.map(normalizeRow);
-
-            // Sort for order-independent comparison
-            const sortRows = (rows) => {
-                return [...rows].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-            };
-
-            const sortedStudent = sortRows(normalizedStudent);
-            const sortedGolden = sortRows(normalizedGolden);
-
-            // Compare
-            return JSON.stringify(sortedStudent) === JSON.stringify(sortedGolden);
+            if (orderSensitive) {
+                // Compare row-by-row in exact order
+                return this.rowsMatchOrdered(normalizedStudent, normalizedGolden);
+            } else {
+                // Compare as sets (order-independent)
+                return this.rowsMatchUnordered(normalizedStudent, normalizedGolden);
+            }
         } catch (error) {
             console.error('Data comparison error:', error);
             return false;
         }
     }
 
-    sortRows(rows, columns) {
-        // Sort rows by all columns to make comparison order-independent
-        return [...rows].sort((a, b) => {
-            for (const col of columns) {
-                const aVal = String(a[col] ?? '');
-                const bVal = String(b[col] ?? '');
-                if (aVal < bVal) return -1;
-                if (aVal > bVal) return 1;
+    // ─── Data Comparison (by position / column index) ─────────
+
+    compareDataPositional(studentResult, goldenResult, orderSensitive) {
+        if (studentResult.rows.length === 0 && goldenResult.rows.length === 0) {
+            return true;
+        }
+        if (studentResult.rows.length !== goldenResult.rows.length) {
+            return false;
+        }
+
+        try {
+            // Build column index mapping:
+            // Try to match student columns to golden columns by finding the permutation
+            // where data matches best
+            const studentCols = studentResult.columns;
+            const goldenCols = goldenResult.columns;
+
+            // Strategy 1: Same order (positional match)
+            const studentByIndex = studentResult.rows.map(row => {
+                const arr = [];
+                for (const col of studentCols) {
+                    arr.push(this.normalizeValue(row[col]));
+                }
+                return arr;
+            });
+
+            const goldenByIndex = goldenResult.rows.map(row => {
+                const arr = [];
+                for (const col of goldenCols) {
+                    arr.push(this.normalizeValue(row[col]));
+                }
+                return arr;
+            });
+
+            if (orderSensitive) {
+                return this.arrayRowsMatchOrdered(studentByIndex, goldenByIndex);
+            } else {
+                return this.arrayRowsMatchUnordered(studentByIndex, goldenByIndex);
             }
-            return 0;
-        });
+        } catch (error) {
+            console.error('Positional comparison error:', error);
+            return false;
+        }
     }
 
-    // Extract metadata useful for hint generation
+    // ─── Order Check ─────────────────────────────────────────
+
+    checkOrder(studentResult, goldenResult) {
+        // For ORDER BY queries: verify first N rows match in sequence
+        const studentRows = studentResult.rows.map(r => this.normalizeRow(r));
+        const goldenRows = goldenResult.rows.map(r => this.normalizeRow(r));
+        return this.rowsMatchOrdered(studentRows, goldenRows);
+    }
+
+    // ─── Row Matching Helpers ────────────────────────────────
+
+    normalizeRow(row) {
+        const normalized = {};
+        for (const key in row) {
+            normalized[key.toLowerCase()] = this.normalizeValue(row[key]);
+        }
+        return normalized;
+    }
+
+    normalizeValue(val) {
+        if (val === null || val === undefined) {
+            return 'NULL';
+        }
+        if (typeof val === 'boolean') {
+            return val ? '1' : '0';
+        }
+        if (typeof val === 'bigint') {
+            return val.toString();
+        }
+        if (typeof val === 'number') {
+            // Handle integer vs float
+            if (Number.isInteger(val)) {
+                return val.toString();
+            }
+            // Round to 6 decimal places to handle floating point
+            return parseFloat(val.toFixed(6)).toString();
+        }
+        if (val instanceof Date) {
+            return val.toISOString().split('T')[0]; // YYYY-MM-DD
+        }
+        // String normalization
+        let s = String(val).trim();
+        // Normalize date-like strings (e.g., "2018-03-18T00:00:00.000Z" → "2018-03-18")
+        if (/^\d{4}-\d{2}-\d{2}(T|\s)\d{2}:\d{2}/.test(s)) {
+            s = s.substring(0, 10);
+        }
+        // Normalize string-encoded numbers (e.g., "123.00" → "123", "45.670" → "45.67")
+        if (/^-?\d+(\.\d+)?$/.test(s)) {
+            const num = parseFloat(s);
+            if (!isNaN(num) && isFinite(num)) {
+                if (Number.isInteger(num)) {
+                    return num.toString();
+                }
+                return parseFloat(num.toFixed(6)).toString();
+            }
+        }
+        return s;
+    }
+
+    rowToString(normalizedRow) {
+        // Create a canonical string from a normalized row for comparison
+        const keys = Object.keys(normalizedRow).sort();
+        return keys.map(k => `${k}=${normalizedRow[k]}`).join('|');
+    }
+
+    arrayRowToString(arr) {
+        return arr.join('|');
+    }
+
+    rowsMatchOrdered(studentRows, goldenRows) {
+        if (studentRows.length !== goldenRows.length) return false;
+        for (let i = 0; i < studentRows.length; i++) {
+            if (this.rowToString(studentRows[i]) !== this.rowToString(goldenRows[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    rowsMatchUnordered(studentRows, goldenRows) {
+        if (studentRows.length !== goldenRows.length) return false;
+        const sortedStudent = [...studentRows].sort((a, b) =>
+            this.rowToString(a).localeCompare(this.rowToString(b))
+        );
+        const sortedGolden = [...goldenRows].sort((a, b) =>
+            this.rowToString(a).localeCompare(this.rowToString(b))
+        );
+        for (let i = 0; i < sortedStudent.length; i++) {
+            if (this.rowToString(sortedStudent[i]) !== this.rowToString(sortedGolden[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    arrayRowsMatchOrdered(studentRows, goldenRows) {
+        if (studentRows.length !== goldenRows.length) return false;
+        for (let i = 0; i < studentRows.length; i++) {
+            if (this.arrayRowToString(studentRows[i]) !== this.arrayRowToString(goldenRows[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    arrayRowsMatchUnordered(studentRows, goldenRows) {
+        if (studentRows.length !== goldenRows.length) return false;
+        const sortedStudent = [...studentRows].sort((a, b) =>
+            this.arrayRowToString(a).localeCompare(this.arrayRowToString(b))
+        );
+        const sortedGolden = [...goldenRows].sort((a, b) =>
+            this.arrayRowToString(a).localeCompare(this.arrayRowToString(b))
+        );
+        for (let i = 0; i < sortedStudent.length; i++) {
+            if (this.arrayRowToString(sortedStudent[i]) !== this.arrayRowToString(sortedGolden[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // ─── Constraint Checking ─────────────────────────────────
+
+    /**
+     * Check that the student query satisfies required constraints.
+     * Returns array of violation messages (empty = all pass).
+     */
+    checkConstraints(studentQuery, problem) {
+        if (!problem || !problem.constraints || problem.constraints.length === 0) {
+            return [];
+        }
+
+        const violations = [];
+        const upper = studentQuery.toUpperCase();
+
+        for (const c of problem.constraints) {
+            switch (c.type) {
+                case 'requireDistinct':
+                    if (!/\bDISTINCT\b/i.test(studentQuery)) {
+                        violations.push('โจทย์กำหนดให้ใช้ DISTINCT');
+                    }
+                    break;
+
+                case 'requireOrderBy':
+                    if (!/\bORDER\s+BY\b/i.test(studentQuery)) {
+                        violations.push('โจทย์กำหนดให้ใช้ ORDER BY');
+                    }
+                    break;
+
+                case 'requireKeyword': {
+                    const kw = c.keyword.toUpperCase();
+                    if (!upper.includes(kw)) {
+                        violations.push(`โจทย์กำหนดให้ใช้ ${c.keyword}`);
+                    }
+                    break;
+                }
+
+                case 'requireFunction': {
+                    const fnPattern = new RegExp(`\\b${c.fn}\\s*\\(`, 'i');
+                    if (!fnPattern.test(studentQuery)) {
+                        violations.push(`โจทย์กำหนดให้ใช้ฟังก์ชัน ${c.fn}()`);
+                    }
+                    break;
+                }
+
+                case 'requireJoinType': {
+                    const joinPattern = new RegExp(`\\b${c.joinType}\\s+JOIN\\b`, 'i');
+                    if (!joinPattern.test(studentQuery)) {
+                        violations.push(`โจทย์กำหนดให้ใช้ ${c.joinType} JOIN`);
+                    }
+                    break;
+                }
+
+                case 'requireAlias':
+                    // Check if student query contains the alias (flexible: single/double/backtick quotes)
+                    if (!new RegExp(`(AS\\s+['"\`]?${this.escapeRegex(c.alias)}['"\`]?)`, 'i').test(studentQuery) &&
+                        !new RegExp(`\\b${this.escapeRegex(c.alias)}\\b`, 'i').test(studentQuery)) {
+                        violations.push(`โจทย์กำหนดให้ตั้งชื่อ alias ว่า '${c.alias}'`);
+                    }
+                    break;
+
+                default:
+                    break;
+            }
+        }
+
+        return violations;
+    }
+
+    escapeRegex(str) {
+        return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    // ─── Helpers ─────────────────────────────────────────────
+
+    errorResult(message) {
+        return {
+            success: false,
+            error: message,
+            studentResult: null,
+            goldenResult: null,
+            comparison: null
+        };
+    }
+
+    /**
+     * Extract metadata useful for hint generation.
+     */
     extractMetadata(studentQuery, comparison) {
-        const metadata = {
+        return {
             hasWhere: /WHERE/i.test(studentQuery),
             hasOrderBy: /ORDER BY/i.test(studentQuery),
             hasGroupBy: /GROUP BY/i.test(studentQuery),
@@ -192,10 +451,10 @@ export class Verifier {
             hasLimit: /LIMIT/i.test(studentQuery),
             hasAggregates: /COUNT|SUM|AVG|MAX|MIN/i.test(studentQuery),
             selectsAllColumns: /SELECT\s+\*/i.test(studentQuery),
-            ...comparison.details
+            hasJoin: /\bJOIN\b/i.test(studentQuery),
+            hasSubquery: /\(\s*SELECT/i.test(studentQuery),
+            ...(comparison?.details || {})
         };
-
-        return metadata;
     }
 }
 

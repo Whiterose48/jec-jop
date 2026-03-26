@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { enrollInCourse } from '../lib/api';
 
 const INITIAL_COURSE_DATA = [
   { 
@@ -11,6 +10,8 @@ const INITIAL_COURSE_DATA = [
   }
 ];
 
+const VALID_ACCESS_CODES = ['DB101', 'ITSSQL2025'];
+
 export default function Courses({ onNavigate, user }) {
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [accessCode, setAccessCode] = useState('');
@@ -20,48 +21,55 @@ export default function Courses({ onNavigate, user }) {
 
   useEffect(() => {
     if (user?.id) {
-      const saved = localStorage.getItem(`user_enrolled_${user.id}`);
-      if (saved) {
-        setEnrolledList(JSON.parse(saved));
+      try {
+        const saved = localStorage.getItem(`user_enrolled_${user.id}`);
+        if (saved) {
+          setEnrolledList(JSON.parse(saved));
+        }
+      } catch {
+        setEnrolledList({});
       }
     }
   }, [user]);
 
   const handleCourseClick = (course) => {
+    // If already enrolled → go directly to course content
     if (enrolledList[course.id]) {
       onNavigate('coursetext');
-    } else {
-      setSelectedCourse(course);
-      setError('');
-      setAccessCode('');
+      return;
     }
+    // Not enrolled → show enroll modal
+    setSelectedCourse(course);
+    setError('');
+    setAccessCode('');
   };
 
-  const handleEnrollSubmit = async (e) => {
+  const handleEnrollSubmit = (e) => {
     e.preventDefault();
     if (isEnrolling) return;
+
+    // Double-check: prevent re-enrollment
+    if (enrolledList[selectedCourse.id]) {
+      setSelectedCourse(null);
+      onNavigate('coursetext');
+      return;
+    }
+
     setIsEnrolling(true);
     setError('');
 
-    try {
-      await enrollInCourse(selectedCourse.id, accessCode);
+    // Local validation — no API call
+    if (VALID_ACCESS_CODES.includes(accessCode.toUpperCase())) {
       const newList = { ...enrolledList, [selectedCourse.id]: true };
-      if (user?.id) localStorage.setItem(`user_enrolled_${user.id}`, JSON.stringify(newList));
+      if (user?.id) {
+        localStorage.setItem(`user_enrolled_${user.id}`, JSON.stringify(newList));
+      }
       setEnrolledList(newList);
       setSelectedCourse(null);
+      setIsEnrolling(false);
       onNavigate('coursetext');
-    } catch (apiErr) {
-      const validCodes = [selectedCourse.code, 'ITSSQL2025'];
-      if (validCodes.includes(accessCode)) {
-        const newList = { ...enrolledList, [selectedCourse.id]: true };
-        if (user?.id) localStorage.setItem(`user_enrolled_${user.id}`, JSON.stringify(newList));
-        setEnrolledList(newList);
-        setSelectedCourse(null);
-        onNavigate('coursetext');
-      } else {
-        setError(apiErr?.message || 'Invalid Access Code. Please try again.');
-      }
-    } finally {
+    } else {
+      setError('รหัสเข้าถึงไม่ถูกต้อง กรุณาลองอีกครั้ง');
       setIsEnrolling(false);
     }
   };
@@ -108,7 +116,7 @@ export default function Courses({ onNavigate, user }) {
         })}
       </div>
 
-      {selectedCourse && (
+      {selectedCourse && !enrolledList[selectedCourse.id] && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-[1000] flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-300">
           <div className="relative max-w-md w-full">
             <div className="absolute inset-0 bg-slate-900 rounded-3xl translate-x-2 sm:translate-x-3 translate-y-2 sm:translate-y-3"></div>

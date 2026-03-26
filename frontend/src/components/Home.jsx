@@ -57,12 +57,9 @@ export default function Home({ onNavigate }) {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 lg:gap-x-20 gap-y-5 sm:gap-y-8 mt-6 sm:mt-8">
           {[
-            "Database design and normalization principles",
             "Writing efficient SELECT, INSERT, UPDATE, DELETE queries",
             "Complex JOINs and subqueries",
-            "Aggregate functions and data analysis",
-            "Database optimization and indexing",
-            "Transaction management and ACID properties"
+            "Aggregate functions and data analysis"
           ].map((item, idx) => (
             <div key={idx} className="flex items-center gap-4 group">
               <div className="w-8 h-8 flex-shrink-0 bg-slate-900 text-white font-mono font-black rounded-sm flex items-center justify-center border-2 border-slate-900 shadow-[3px_3px_0px_0px_#FF9900] group-hover:bg-[#FF9900] group-hover:text-slate-900 transition-all duration-200">

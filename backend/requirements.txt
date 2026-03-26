@@ -11,6 +11,7 @@ alembic==1.14.1
 
 # ── Authentication ──
 python-jose[cryptography]==3.3.0
+bcrypt>=4.0.0
 httpx==0.28.1
 google-auth==2.37.0
 

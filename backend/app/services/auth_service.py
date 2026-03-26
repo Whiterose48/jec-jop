@@ -42,24 +42,36 @@ def decode_token(token: str) -> dict:
 
 # ── Register ──────────────────────────────────────────────────
 async def register_user(db: AsyncSession, body: RegisterRequest) -> User:
-    # Check duplicate username
-    existing_username = await db.scalar(select(User).where(User.username == body.username))
-    if existing_username:
-        raise ValueError("Username นี้ถูกใช้แล้ว")
+    email = body.email.strip().lower()
+
+    # Derive student_id and username from email prefix (e.g. "66070126@kmitl.ac.th" → "66070126")
+    student_id = email.split("@")[0]
+    username = student_id
 
     # Check duplicate email
-    existing_email = await db.scalar(select(User).where(User.email == body.email))
+    existing_email = await db.scalar(select(User).where(User.email == email))
     if existing_email:
-        raise ValueError("Email นี้ถูกใช้แล้ว")
+        raise ValueError("อีเมลนี้ถูกใช้ลงทะเบียนแล้ว")
+
+    # Check duplicate username/student_id
+    existing_username = await db.scalar(select(User).where(User.username == username))
+    if existing_username:
+        raise ValueError("รหัสนักศึกษานี้ถูกใช้ลงทะเบียนแล้ว")
+
+    # Combine name for display
+    full_name = f"{body.first_name.strip()} {body.last_name.strip()}"
 
     user = User(
-        username=body.username,
+        username=username,
         password_hash=hash_password(body.password),
-        email=body.email,
-        name=body.name,
+        email=email,
+        name=full_name,
+        first_name=body.first_name.strip(),
+        last_name=body.last_name.strip(),
+        student_id=student_id,
+        branch=body.branch.strip().lower(),
         role=body.role,
-        modules=json.dumps(body.modules, ensure_ascii=False),
-        student_id=body.username if body.role == Role.STUDENT else None,
+        modules=json.dumps([], ensure_ascii=False),
     )
     db.add(user)
     await db.commit()
@@ -69,10 +81,11 @@ async def register_user(db: AsyncSession, body: RegisterRequest) -> User:
 
 # ── Login ─────────────────────────────────────────────────────
 async def login_user(db: AsyncSession, body: LoginRequest) -> User:
-    user = await db.scalar(select(User).where(User.username == body.username))
+    email = body.email.strip().lower()
+    user = await db.scalar(select(User).where(User.email == email))
 
     if not user or not verify_password(body.password, user.password_hash):
-        raise ValueError("Username หรือ Password ไม่ถูกต้อง")
+        raise ValueError("Email หรือ Password ไม่ถูกต้อง")
 
     if not user.is_active:
         raise ValueError("บัญชีนี้ถูกระงับการใช้งาน")
