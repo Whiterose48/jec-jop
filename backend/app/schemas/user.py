@@ -21,3 +21,14 @@ class UserOut(BaseModel):
     role: str
 
     model_config = {"from_attributes": True}
+
+
+class UserUpdate(BaseModel):
+    role: Optional[str] = None
+    name: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class UserRoleAssign(BaseModel):
+    email: str
+    role: str

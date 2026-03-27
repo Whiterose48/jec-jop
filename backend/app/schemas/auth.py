@@ -10,6 +10,7 @@ from app.models.user import Role
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
+    name_prefix: str
     first_name: str
     last_name: str
     branch: str  # "dsba" | "it" | "ait"
@@ -28,6 +29,14 @@ class RegisterRequest(BaseModel):
     def password_valid(cls, v: str) -> str:
         if len(v) < 6:
             raise ValueError("Password ต้องมีอย่างน้อย 6 ตัวอักษร")
+        return v
+
+    @field_validator("name_prefix")
+    @classmethod
+    def prefix_valid(cls, v: str) -> str:
+        v = v.strip()
+        if v not in ("นาย", "นางสาว"):
+            raise ValueError("คำนำหน้าต้องเป็น นาย หรือ นางสาว")
         return v
 
     @field_validator("first_name")
@@ -72,6 +81,7 @@ class ActivityRequest(BaseModel):
 class UserResponse(BaseModel):
     id: int
     email: str
+    name_prefix: str
     name: str
     first_name: str
     last_name: str

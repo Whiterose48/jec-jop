@@ -83,7 +83,7 @@ export default function App() {
   const [workspaceMode, setWorkspaceMode] = useState(() => localStorage.getItem('workspaceMode') || 'COURSE');
 
   const handleLogout = useCallback(() => {
-    // ลบ JWT token + clear session (แทน Firebase signOutUser)
+    // Clear user session and authentication token
     localStorage.removeItem('its_token');
     setUser(null);
     navigateTo('home'); 

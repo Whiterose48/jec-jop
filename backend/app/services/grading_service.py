@@ -7,6 +7,7 @@ from app.models.problem import Problem
 from app.grading.sandbox import execute_in_sandbox
 from app.grading.comparator import compare_results
 from app.schemas.submission import GradingResult
+from app.services.ast_validator import validate_sql_logic
 
 
 async def grade_submission(
@@ -28,6 +29,16 @@ async def grade_submission(
             execution_time_ms=0,
             error_message="Empty query submitted",
             hints=["Please write a SQL query before submitting."],
+        )
+
+    # 1. AST Structural and Conceptual Validation (Strict Mode vs Golden Query)
+    ast_check = validate_sql_logic(student_query, problem.solution_query)
+    if not ast_check["is_valid"]:
+        return GradingResult(
+            is_correct=False,
+            execution_time_ms=0,
+            error_message=ast_check["error_message"],
+            hints=ast_check["hints"],
         )
 
     # Collect datasets

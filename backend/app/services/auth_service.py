@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 
 import bcrypt
-import jwt
+from jose import jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,12 +59,13 @@ async def register_user(db: AsyncSession, body: RegisterRequest) -> User:
         raise ValueError("รหัสนักศึกษานี้ถูกใช้ลงทะเบียนแล้ว")
 
     # Combine name for display
-    full_name = f"{body.first_name.strip()} {body.last_name.strip()}"
+    full_name = f"{body.name_prefix.strip()}{body.first_name.strip()} {body.last_name.strip()}"
 
     user = User(
         username=username,
         password_hash=hash_password(body.password),
         email=email,
+        name_prefix=body.name_prefix.strip(),
         name=full_name,
         first_name=body.first_name.strip(),
         last_name=body.last_name.strip(),

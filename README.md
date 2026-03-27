@@ -1,236 +1,187 @@
-# ITS-SQL — Interactive Tutoring System for SQL
+# 🚀 ITS-SQL — Interactive Tutoring System for SQL
 
-A full-stack SQL learning platform with **automated grading**, **role-based access control**, and **analytics dashboards**. Built for the KMITL Software Engineering programme (~200 students).
+A modern, full-stack SQL learning platform equipped with **highly strict automated grading**, **role-based access control**, and **analytics dashboards**. Built specifically to handle rigorous practical database courses, featuring a fully disconnected client-side grading fallback and a secure server-side sandbox.
 
-## Architecture
+---
 
+## 🏗️ Architecture Overview
+
+The system runs on a highly decoupled architecture utilizing API communication. The grading engine employs a dual-layered system: a fast client-side evaluator using `DuckDB-WASM`, paired with a highly strict AST Validator and Sandbox execution environment on the Backend.
+
+```text
+┌─────────────────────────────────┐          ┌───────────────────────────────────┐
+│        📱 Frontend (Client)     │          │        ⚙️ Backend (Server)        │
+│    React 18 + Vite + Tailwind   │          │     FastAPI + SQLAlchemy 2.0      │
+│                                 │          │                                   │
+│  ┌───────────────────────────┐  │   HTTP   │  ┌─────────────────────────────┐  │
+│  │     React UI & Pages      │  │ ───────► │  │      FastAPI Routers        │  │
+│  └─────────────┬─────────────┘  │  (JWT)   │  └──────────────┬──────────────┘  │
+│  ┌─────────────▼─────────────┐  │ ◄─────── │  ┌──────────────▼──────────────┐  │
+│  │ Local State & API Client  │  │          │  │     JWT Auth Middleware     │  │
+│  └─────────────┬─────────────┘  │          │  └──────────────┬──────────────┘  │
+│  ┌─────────────▼─────────────┐  │          │  ┌──────────────▼──────────────┐  │
+│  │ 🦆 DuckDB-WASM (Local DB) │  │          │  │  Multi-stage Grading Engine │  │
+│  └───────────────────────────┘  │          │  │  (AST Checker + Sandbox)    │  │
+└─────────────────────────────────┘          │  └──────────────┬──────────────┘  │
+                                             │  ┌──────────────▼──────────────┐  │
+                                             │  │  🗄️ SQLite Platform Data    │  │
+                                             │  │  (its_sql.db + Users/Auth)  │  │
+                                             │  └─────────────────────────────┘  │
+                                             └───────────────────────────────────┘
 ```
-┌────────────────────┐        ┌───────────────────────┐
-│  Frontend (React)  │  HTTP  │  Backend (FastAPI)     │
-│  Vite · Tailwind   │◄──────►│  SQLAlchemy · SQLite   │
-│  Port 8080         │        │  Port 8000             │
-└────────────────────┘        └───────────┬───────────┘
-                                          │
-        ┌─────────────────┐    ┌──────────▼──────────┐
-        │ Google OAuth    │    │ Grading Sandbox      │
-        │ (GIS + userinfo)│    │ (temp SQLite per run)│
-        └─────────────────┘    └─────────────────────┘
+
+---
+
+## 🛠️ Technology Stack
+
+| Layer | Tools & Technologies |
+| --- | --- |
+| **Frontend** | React 18, Vite 5, Tailwind CSS 3, Monaco Editor, DuckDB-WASM |
+| **Backend** | FastAPI, SQLAlchemy 2 (Async), Pydantic, python-jose (JWT) |
+| **Database** | SQLite (`aiosqlite`) + Bikestore Educational Dataset |
+| **Validation** | `sqlglot` (Python AST parsing) |
+| **Sandbox** | Dynamic temporary SQLite databases instantly spawned per request |
+
+---
+
+## 🎓 User Roles & Capabilities
+
+1. **Student**: Practice problems, submit queries, and view personal progress. Restricted to specific domains (e.g., `@kmitl.ac.th`).
+2. **Teaching Assistant (TA)**: Analyze class progress, view all submissions, and tweak student hints.
+3. **Instructor**: Have full CRUD capabilities for Courses, Modules, Lessons, and Problems. Manage TA assignments.
+4. **Administrator**: Full system overview, configuration toggles, system log viewers, and global role management.
+
+---
+
+## 🔍 The Strict Grading Pipeline
+
+To prevent "hardcoded" or "cheating" answers, every student submission passes through a rigorous multi-stage pipeline on the backend.
+
+```text
+[ 🧑‍💻 Student Submits SQL Query ]
+               │
+               ▼
+1️⃣ [ AST Structural Validation ]  <-- sqlglot (Python)
+    • Parses both the Student Query and the Teacher's Golden Query.
+    • Strictly checks if the key clauses (JOIN, GROUP BY, ORDER BY, HAVING) match.
+    • ❌ Fails: Returns Conceptual Hint (e.g., "Missing JOIN clause").
+               │
+               ▼ (If Structure Matches)
+2️⃣ [ Sandbox Auto-Generation ]    <-- SQLite In-Memory / Temp File
+    • Creates a strictly isolated temporary database.
+    • Seeds exactly the required dataset (e.g., Bikestore) into the sandbox.
+               │
+               ▼
+3️⃣ [ Dual Execution ] 
+    • Runs the Teacher's Golden Query safely.
+    • Runs the Student's Query safely (SELECTs only blocked by sandbox limit).
+               │
+               ▼
+4️⃣ [ Result Comparator ]          <-- Pandas / Dataframe Logic
+    • Compares Column Names and Row Counts.
+    • Verifies exact Data Values and Sorting Orders.
+    • Destroys the Sandbox database securely.
+               │
+               ▼
+✅ [ Final Verdict ] Passed / Failed / Detailed Logical Hindi returned to user.
 ```
 
-## Tech Stack
+### Key Grading Features:
+- **Structural Enforcement**: Using `sqlglot`, the system parses both the golden query and the student's query. It explicitly forces the student to use `JOIN`, `GROUP BY`, `ORDER BY`, or `HAVING` exactly as intended by the instructor.
+- **Isolated Sandboxes**: Queries never touch the main app DB. Temp DBs are created, queried, and destroyed instantly.
+- **DuckDB Local Fallback**: Students can practice continuously without spamming the backend by running queries entirely browser-side via `DuckDB-WASM`.
 
-| Layer      | Technology                                          |
-|------------|-----------------------------------------------------|
-| Frontend   | React 18, Vite 5, Tailwind CSS 3, Monaco Editor     |
-| Backend    | FastAPI, SQLAlchemy 2 (async), aiosqlite, Pydantic   |
-| Auth       | Google Identity Services → FastAPI JWT (python-jose) |
-| Grading    | SQLite sandbox (temp file per submission)            |
-| Database   | SQLite (platform data) + Bikestore dataset           |
+---
 
-## User Roles
+## 🗂️ Project Structure
 
-| Role       | Capabilities                                                     |
-|------------|------------------------------------------------------------------|
-| Student    | Solve problems, view own submissions & progress                  |
-| TA         | View all submissions, class analytics, manage hints              |
-| Instructor | Full CRUD on courses/modules/lessons/problems, assign TAs        |
-| Admin      | User management, role assignment, system stats                   |
-
-## Project Structure
-
-```
+```bash
 ITS-SQL/
 ├── backend/
 │   ├── app/
-│   │   ├── api/                 # Route handlers
-│   │   │   ├── auth.py          #   POST /auth/google, GET /auth/me
-│   │   │   ├── courses.py       #   Courses, modules, lessons CRUD
-│   │   │   ├── problems.py      #   Problems, datasets, hints CRUD
-│   │   │   ├── submissions.py   #   Submit & grade, history
-│   │   │   ├── dashboard.py     #   Student progress, class analytics
-│   │   │   └── admin.py         #   User management, assignments, stats
-│   │   ├── grading/
-│   │   │   ├── sandbox.py       #   SQLite sandbox execution
-│   │   │   └── comparator.py    #   Result comparison engine
-│   │   ├── middleware/
-│   │   │   └── auth.py          #   JWT creation & verification
-│   │   ├── models/              #   SQLAlchemy models (6 files)
-│   │   ├── schemas/             #   Pydantic schemas (4 files)
-│   │   ├── services/
-│   │   │   ├── auth_service.py  #   Google OAuth verification
-│   │   │   └── grading_service.py
-│   │   ├── config.py            #   Settings (pydantic-settings)
-│   │   ├── database.py          #   Async engine & session
-│   │   ├── main.py              #   FastAPI app entry point
-│   │   └── seed.py              #   Seed 81 problems + bikestore data
-│   ├── data/
-│   │   └── bikestore_mysql.sql  #   Bikestore schema & data (~9k lines)
-│   ├── requirements.txt
-│   ├── .env.example
-│   └── .env
+│   │   ├── api/                 # FastAPI Route handlers (auth, courses, problems, dashboard)
+│   │   ├── grading/             # Sandbox environment & comparator engines
+│   │   ├── middleware/          # JWT Creation & Verification checks
+│   │   ├── models/              # SQLAlchemy models & relationships
+│   │   ├── schemas/             # Pydantic typing components
+│   │   ├── services/            # Business Logic (AST validator, Grading, Auth)
+│   │   ├── config.py            # Environment configurations
+│   │   ├── database.py          # Async Engine binding
+│   │   ├── main.py              # Application Entrypoint
+│   │   └── seed.py              # DB Seeding (Bikestore data & 80+ problems)
+│   ├── data/                    # Legacy raw SQL files
+│   ├── requirements.txt         # Python dependencies
+│   └── .env                     # Environments
 │
 ├── frontend/
 │   ├── src/
-│   │   ├── components/          #   React components
-│   │   ├── lib/
-│   │   │   ├── api.js           #   Backend API client (JWT management)
-│   │   │   ├── auth.js          #   Google sign-in (GIS → backend)
-│   │   │   ├── firebase.js      #   Firebase config (legacy, for client ID)
-│   │   │   ├── db-manager.js    #   DuckDB-WASM (local practice only)
-│   │   │   ├── problems.js      #   Problem definitions (81 problems)
-│   │   │   ├── hint-engine.js   #   Client-side hint generation
-│   │   │   └── verifier.js      #   Client-side query verification
-│   │   ├── styles/
-│   │   ├── App.jsx
-│   │   └── index.jsx
-│   ├── public/
-│   ├── vite.config.js
-│   ├── tailwind.config.js
-│   ├── package.json
-│   └── .env
+│   │   ├── components/          # React JSX UI components & Pages
+│   │   ├── lib/                 # Core logic libraries
+│   │   │   ├── api.js           # Networking client interceptors
+│   │   │   ├── db-manager.js    # Local DuckDB WASM instance manager
+│   │   │   ├── verifier.js      # Client-side Query execution wrapper
+│   │   │   └── hint-engine.js   # Dynamic contextual hint spawner
+│   │   ├── styles/              # Global Tailwind CSS definitions
+│   │   └── App.jsx              # Main React Router
+│   ├── package.json             # Node dependencies
+│   └── tailwind.config.js       # UI Stylings
 │
-├── setup.sh                     #   One-command setup script
 └── README.md
 ```
 
-## Quick Start
+---
+
+## ⚡ Quick Start
 
 ### Prerequisites
+- Python 3.10+
+- Node.js 18+
 
-- **Python 3.10+**
-- **Node.js 18+**
-- **pnpm** (recommended) or npm
+### Setup Local Environment
 
-### One-Command Setup
-
-```bash
-./setup.sh
-```
-
-This creates a Python venv, installs dependencies, seeds the database (81 problems + bikestore dataset), and installs frontend packages.
-
-### Manual Setup
-
-#### Backend
+#### 1. Backend
 
 ```bash
 cd backend
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
 
-# Create & activate virtual environment
-python3 -m venv venv
-source venv/bin/activate
-
-# Install dependencies
 pip install -r requirements.txt
 
-# Copy environment config
-cp .env.example .env
-# Edit .env — set GOOGLE_CLIENT_ID if needed
+# Initial Seed: Creates its_sql.db and loads 80+ practice problems
+python -m app.seed  
 
-# Seed the database (creates its_sql.db + loads all problems)
-python -m app.seed
-
-# Start the server
-uvicorn app.main:app --reload
+# Launch the API
+python -m uvicorn app.main:app --reload --port 8000
 ```
+*Backend runs independently at [http://localhost:8000]()*
+*(Interactive API documentation available at `/docs`)*
 
-Backend runs at **http://localhost:8000**  
-API docs at **http://localhost:8000/docs**
-
-#### Frontend
+#### 2. Frontend
 
 ```bash
 cd frontend
-
-# Install dependencies
-pnpm install
-
-# Start dev server
-pnpm dev
+npm install
+npm run dev
 ```
+*Frontend runs at [http://localhost:5173]()*
 
-Frontend runs at **http://localhost:8080**
+---
 
-## Auth Flow
+## 📖 API Endpoint Highlights
 
-```
-User clicks "Sign in with Google"
-  → Google Identity Services (GIS) popup
-  → Returns access_token
-  → Frontend sends to POST /api/auth/google
-  → Backend verifies with Google userinfo API
-  → Validates @kmitl.ac.th domain
-  → Creates/finds user in DB (default role: STUDENT)
-  → Returns JWT token
-  → Frontend stores JWT, attaches to all API requests
-```
+| Method | Endpoint | Authorization | Description |
+|---|---|---|---|
+| `POST` | `/api/auth/register` | Public | Manual JWT registration with domain restraints |
+| `POST` | `/api/auth/login` | Public | Validates payload returning signed Access Token |
+| `GET` | `/api/courses` | Any | Fetch curriculum hierarchy |
+| `GET` | `/api/problems/{id}` | Any | Fetch problem metadata (Markdown UI details) |
+| `POST` | `/api/submissions` | Any | Submit raw SQL into the Multi-stage Pipeline |
+| `GET` | `/api/dashboard/my-progress`| Any | Yields user-specific statistics |
+| `GET` | `/api/admin/stats` | Admin | Overall System Analytics |
 
-## Grading System
+---
 
-Each submission goes through a **sandbox execution** pipeline:
+## 📝 License
 
-1. Create temporary SQLite database file
-2. Convert MySQL schema → SQLite (handles backticks, AUTO_INCREMENT, data types)
-3. Load schema + dataset(s) into temp DB
-4. Execute the **golden query** (instructor's solution)
-5. Execute the **student's query** (whitelist: SELECT only)
-6. Compare results: column names, row count, data values, order sensitivity
-7. If problem has multiple datasets, student must pass **all** of them
-8. Destroy temp DB file
-
-This prevents hardcoded answers and ensures queries work against any valid dataset.
-
-## API Endpoints
-
-| Method | Endpoint                              | Auth        | Description                    |
-|--------|---------------------------------------|-------------|--------------------------------|
-| POST   | `/api/auth/google`                   | Public      | Exchange Google token for JWT   |
-| GET    | `/api/auth/me`                       | Any         | Get current user               |
-| GET    | `/api/courses`                       | Any         | List courses                   |
-| POST   | `/api/courses`                       | Instructor  | Create course                  |
-| POST   | `/api/courses/{id}/enroll`           | Any         | Enroll with access code        |
-| GET    | `/api/problems/lesson/{id}`          | Any         | List problems for a lesson     |
-| GET    | `/api/problems/{id}`                 | Any         | Get problem details            |
-| POST   | `/api/submissions`                   | Any         | Submit query for grading       |
-| GET    | `/api/submissions/my`                | Any         | My submission history          |
-| GET    | `/api/dashboard/my-progress`         | Any         | Student progress dashboard     |
-| GET    | `/api/dashboard/class/{id}`          | TA+         | Class analytics                |
-| GET    | `/api/admin/users`                   | TA+         | List users                     |
-| GET    | `/api/admin/stats`                   | Admin       | System statistics              |
-
-Full interactive docs at `/docs` (Swagger UI) or `/redoc`.
-
-## Environment Variables
-
-### Backend (`backend/.env`)
-
-| Variable               | Default                                | Description                |
-|------------------------|----------------------------------------|----------------------------|
-| `SECRET_KEY`           | auto-generated                         | JWT signing key            |
-| `DATABASE_URL`         | `sqlite+aiosqlite:///./its_sql.db`     | Database connection string |
-| `GOOGLE_CLIENT_ID`     | *(empty — auto-detected)*              | Google OAuth client ID     |
-| `FRONTEND_URL`         | `http://localhost:8080`                | CORS allowed origin        |
-| `ALLOWED_EMAIL_DOMAIN` | `kmitl.ac.th`                          | Email domain restriction   |
-| `SANDBOX_DB_TYPE`      | `sqlite`                               | Grading sandbox type       |
-
-### Frontend (`frontend/.env`)
-
-| Variable               | Default                         | Description           |
-|------------------------|---------------------------------|-----------------------|
-| `VITE_API_URL`         | `http://localhost:8000/api`     | Backend API base URL  |
-| `VITE_GOOGLE_CLIENT_ID`| *(empty — auto-detected)*      | Google OAuth client ID|
-
-## Course Data
-
-The platform ships with the **Bikestore** dataset (9 tables, ~9k lines of SQL) and **81 pre-built SQL problems** organized across 5 modules:
-
-1. **Basic SELECT** — simple queries, filtering, sorting
-2. **Joins & Subqueries** — inner/outer joins, correlated subqueries
-3. **Aggregation** — GROUP BY, HAVING, window functions
-4. **Advanced** — CTEs, complex analytics
-5. **Exam** — assessment problems
-
-## License
-
-MIT
-
+This software is released under the **MIT License**.

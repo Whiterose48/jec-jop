@@ -184,7 +184,7 @@ export default function AdminPanel({ onNavigate }) {
                   { name: 'Frontend (Vite)', status: 'running', port: '8080', uptime: '99.9%' },
                   { name: 'Backend (FastAPI)', status: 'running', port: '8000', uptime: '99.8%' },
                   { name: 'DuckDB-WASM', status: 'running', port: 'Client', uptime: '99.9%' },
-                  { name: 'Firebase Auth', status: 'running', port: 'Cloud', uptime: '99.95%' },
+                  { name: 'SQLite Sandbox', status: 'running', port: 'Local', uptime: '100%' },
                 ].map((svc, i) => (
                   <div key={i} className="bg-slate-50 border-[3px] border-slate-200 rounded-xl p-5 space-y-3">
                     <div className="flex items-center justify-between">
@@ -257,10 +257,10 @@ export default function AdminPanel({ onNavigate }) {
                 <h3 className="font-black uppercase tracking-tighter text-lg flex items-center gap-2">🔐 Authentication</h3>
                 <div className="space-y-3">
                   {[
-                    { label: 'Google OAuth', value: 'Enabled', editable: false },
-                    { label: 'Domain Restriction', value: 'Student: @kmitl.ac.th | Staff: @gmail.com', editable: true },
+                    { label: 'Local JWT Auth', value: 'Enabled', editable: false },
+                    { label: 'Domain Restriction', value: 'Student: @kmitl.ac.th', editable: true },
                     { label: 'Session Timeout', value: '180 seconds', editable: true },
-                    { label: 'Firebase Project', value: 'its-sql-platform', editable: false },
+                    { label: 'Password Policy', value: 'Min 6 chars', editable: false },
                   ].map((cfg, i) => (
                     <div key={i} className="flex items-center justify-between py-2 border-b border-slate-100 last:border-0">
                       <span className="text-sm font-bold text-slate-600">{cfg.label}</span>
