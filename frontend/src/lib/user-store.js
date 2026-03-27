@@ -54,10 +54,11 @@ async function authFetch(path, body) {
  * @param {{ email: string, password: string, first_name: string, last_name: string, branch: string }} data
  * @returns {Promise<object>} { success, token, user }
  */
-export async function registerUser({ email, password, first_name, last_name, branch }) {
+export async function registerUser({ email, password, name_prefix, first_name, last_name, branch }) {
   const data = await authFetch('/auth/register', {
     email,
     password,
+    name_prefix,
     first_name,
     last_name,
     branch,

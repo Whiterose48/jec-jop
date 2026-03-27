@@ -23,6 +23,7 @@ export default function Login({ onLogin, onClose, loginError }) {
 
   const [email,            setEmail]            = useState('');
   const [password,         setPassword]         = useState('');
+  const [namePrefix,       setNamePrefix]       = useState('นาย');
   const [firstName,        setFirstName]        = useState('');
   const [lastName,         setLastName]         = useState('');
   const [selectedRole,     setSelectedRole]     = useState('student');
@@ -99,6 +100,7 @@ export default function Login({ onLogin, onClose, loginError }) {
       const user = await registerUser({
         email,
         password,
+        name_prefix: namePrefix,
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         branch: selectedBranch,
@@ -147,7 +149,7 @@ export default function Login({ onLogin, onClose, loginError }) {
               {[{ key: 'login', label: 'เข้าสู่ระบบ' }, { key: 'register', label: 'ลงทะเบียน' }].map(({ key, label }) => (
                 <button key={key} onClick={() => switchMode(key)}
                   className={`flex-1 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider transition-all font-thai
-                    ${mode === key ? 'bg-[#000066] text-[#FF9900] shadow-[3px_3px_0px_0px_#FF9900]' : 'text-slate-400 hover:text-slate-700'}`}>
+                    ${mode === key ? 'bg-[#000066] text-[#FF9900] shadow-[3px_3px_0px_0px_#FF9900]' : 'text-slate-500 hover:text-slate-800'}`}>
                   {label}
                 </button>
               ))}
@@ -174,7 +176,7 @@ export default function Login({ onLogin, onClose, loginError }) {
                 {/* Student ID preview (register only) */}
                 {mode === 'register' && studentIdPreview && (
                   <div className="bg-slate-50 border-[2px] border-slate-200 rounded-xl p-3 text-center">
-                    <p className="text-xs font-black text-slate-400 uppercase tracking-widest font-thai">รหัสนักศึกษา</p>
+                    <p className="text-xs font-black text-slate-600 uppercase tracking-widest font-thai">รหัสนักศึกษา</p>
                     <p className="text-lg font-black text-[#000066] font-mono">{studentIdPreview}</p>
                   </div>
                 )}
@@ -192,7 +194,7 @@ export default function Login({ onLogin, onClose, loginError }) {
                   value={password} onChange={e => setPassword(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && (mode === 'login' ? handleLogin() : handleRegisterNext())}
                   right={
-                    <button onClick={() => setShowPass(v => !v)} className="text-xs font-black text-slate-400 hover:text-slate-700 uppercase transition-colors font-thai">
+                    <button onClick={() => setShowPass(v => !v)} className="text-xs font-black text-slate-500 hover:text-slate-800 uppercase transition-colors font-thai">
                       {showPass ? 'ซ่อน' : 'แสดง'}
                     </button>
                   }
@@ -206,7 +208,7 @@ export default function Login({ onLogin, onClose, loginError }) {
                 />
 
                 <div className="bg-slate-50 border-[2px] border-slate-200 rounded-xl p-3 sm:p-4">
-                  <p className="text-xs sm:text-sm font-bold text-slate-400 leading-relaxed text-center font-thai">
+                  <p className="text-xs sm:text-sm font-bold text-slate-500 leading-relaxed text-center font-thai">
                     {mode === 'login'
                       ? '💡 กรุณาใช้อีเมล @kmitl.ac.th ที่ลงทะเบียนไว้'
                       : '💡 ใช้ได้เฉพาะอีเมล @kmitl.ac.th เท่านั้น — อีเมลเดียวลงทะเบียนได้ครั้งเดียว'}
@@ -220,6 +222,22 @@ export default function Login({ onLogin, onClose, loginError }) {
             ═══════════════════════════════════════════ */}
             {step === 2 && (
               <div className="space-y-5">
+
+                {/* Name Prefix */}
+                <div className="space-y-2">
+                  <label className="text-xs font-black text-slate-700 uppercase tracking-widest font-thai">คำนำหน้า</label>
+                  <div className="flex gap-2">
+                    {['นาย', 'นางสาว'].map(prefix => (
+                      <button key={prefix} onClick={() => setNamePrefix(prefix)}
+                        className={`flex-1 py-3 rounded-2xl border-[3px] font-black text-sm uppercase tracking-wide transition-all duration-200 font-thai
+                          ${namePrefix === prefix 
+                            ? 'bg-[#000066] text-white border-slate-900 shadow-[4px_4px_0px_0px_#FF9900] -translate-y-1' 
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400 hover:-translate-y-0.5'}`}>
+                        {prefix}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 {/* First Name */}
                 <InputField label="ชื่อ" icon="✏️"
@@ -239,7 +257,7 @@ export default function Login({ onLogin, onClose, loginError }) {
 
                 {/* Branch */}
                 <div className="space-y-3">
-                  <p className="text-xs sm:text-sm font-black text-slate-400 uppercase tracking-widest text-center font-thai">
+                  <p className="text-xs sm:text-sm font-black text-slate-600 uppercase tracking-widest text-center font-thai">
                     เลือกสาขาวิชา
                   </p>
                   <div className="grid grid-cols-3 gap-2 sm:gap-3">
@@ -255,7 +273,7 @@ export default function Login({ onLogin, onClose, loginError }) {
                           <span className={`text-sm sm:text-base font-black uppercase tracking-wider ${active ? 'text-white' : 'text-slate-900'}`}>
                             {branch.label}
                           </span>
-                          <span className={`text-[9px] sm:text-[10px] font-bold mt-0.5 text-center leading-tight ${active ? 'text-white/70' : 'text-slate-400'}`}>
+                          <span className={`text-[9px] sm:text-[10px] font-bold mt-0.5 text-center leading-tight ${active ? 'text-white/80' : 'text-slate-500'}`}>
                             {branch.desc}
                           </span>
                           {active && (
@@ -315,11 +333,11 @@ export default function Login({ onLogin, onClose, loginError }) {
 function InputField({ label, icon, type = 'text', placeholder, value, onChange, onKeyDown, right, id, labelClass = '' }) {
   return (
     <div className="space-y-2">
-      <label className={`text-xs font-black text-slate-500 uppercase tracking-widest ${labelClass}`}>{label}</label>
+      <label className={`text-xs font-black text-slate-700 uppercase tracking-widest ${labelClass}`}>{label}</label>
       <div className="flex items-center gap-3 border-[3px] border-slate-900 rounded-2xl px-4 py-3 sm:py-4 bg-white focus-within:border-[#000066] focus-within:shadow-[4px_4px_0px_0px_#000066] transition-all">
-        <span className="text-slate-400 text-lg">{icon}</span>
+        <span className="text-slate-500 text-lg">{icon}</span>
         <input id={id} type={type} placeholder={placeholder} value={value} onChange={onChange} onKeyDown={onKeyDown}
-          className="flex-1 outline-none text-slate-900 font-bold text-sm sm:text-base placeholder-slate-300 bg-transparent" />
+          className="flex-1 outline-none text-slate-900 font-bold text-sm sm:text-base placeholder-slate-400 bg-transparent" />
         {right}
       </div>
     </div>

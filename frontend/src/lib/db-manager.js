@@ -13,34 +13,42 @@ class DatabaseManager {
     }
 
     async initialize() {
-        try {
-            const JSDELIVR_BUNDLES = duckdb.getJsDelivrBundles();
-            
-            // Select bundle based on browser support
-            const bundle = await duckdb.selectBundle(JSDELIVR_BUNDLES);
-            
-            const worker_url = URL.createObjectURL(
-                new Blob([`importScripts("${bundle.mainWorker}");`], { type: 'text/javascript' })
-            );
+        if (this.isDataLoaded) return true;
+        if (this.initPromise) return this.initPromise;
 
-            const worker = new Worker(worker_url);
-            const logger = new duckdb.ConsoleLogger();
-            this.db = new duckdb.AsyncDuckDB(logger, worker);
-            await this.db.instantiate(bundle.mainModule, bundle.pthreadWorker);
-            URL.revokeObjectURL(worker_url);
+        this.initPromise = (async () => {
+            try {
+                const JSDELIVR_BUNDLES = duckdb.getJsDelivrBundles();
+                
+                // Select bundle based on browser support
+                const bundle = await duckdb.selectBundle(JSDELIVR_BUNDLES);
+                
+                const worker_url = URL.createObjectURL(
+                    new Blob([`importScripts("${bundle.mainWorker}");`], { type: 'text/javascript' })
+                );
 
-            // Open a connection
-            this.conn = await this.db.connect();
-            
-            // Load real database from SQL file
-            await this.loadBikeStoreDatabase();
-            
-            console.log('✅ DuckDB initialized with Bike Store data');
-            return true;
-        } catch (error) {
-            console.error('❌ Failed to initialize DuckDB:', error);
-            throw error;
-        }
+                const worker = new Worker(worker_url);
+                const logger = new duckdb.ConsoleLogger();
+                this.db = new duckdb.AsyncDuckDB(logger, worker);
+                await this.db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+                URL.revokeObjectURL(worker_url);
+
+                // Open a connection
+                this.conn = await this.db.connect();
+                
+                // Load real database from SQL file
+                await this.loadBikeStoreDatabase();
+                
+                console.log('✅ DuckDB initialized with Bike Store data');
+                return true;
+            } catch (error) {
+                this.initPromise = null;
+                console.error('❌ Failed to initialize DuckDB:', error);
+                throw error;
+            }
+        })();
+        
+        return this.initPromise;
     }
 
     async loadBikeStoreDatabase() {

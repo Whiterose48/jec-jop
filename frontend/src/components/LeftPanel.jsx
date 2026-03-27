@@ -25,8 +25,13 @@ export default function LeftPanel({ problemData, currentStep }) {
              targetTime = Date.now() + EXAM_DURATION;
          }
       } else {
-         // ถ้าโหมดอื่น โชว์เวลา Mock ไว้เท่ๆ
-         targetTime = new Date('2026-03-13T10:00:00+07:00').getTime();
+         // ถ้าโหมดอื่น โชว์เวลา 20 วันข้างหน้า
+         let storedTarget = localStorage.getItem('mockTargetTime');
+         if (!storedTarget) {
+             storedTarget = Date.now() + (20 * 24 * 60 * 60 * 1000);
+             localStorage.setItem('mockTargetTime', storedTarget);
+         }
+         targetTime = parseInt(storedTarget);
       }
 
       const currentNow = Date.now();
@@ -37,6 +42,7 @@ export default function LeftPanel({ problemData, currentStep }) {
         return;
       }
 
+      const d = Math.floor(difference / (1000 * 60 * 60 * 24));
       const h = Math.floor((difference % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
       const m = Math.floor((difference % (1000 * 60 * 60)) / (1000 * 60));
       const s = Math.floor((difference % (1000 * 60)) / 1000);
@@ -44,8 +50,11 @@ export default function LeftPanel({ problemData, currentStep }) {
       // เติม 0 ด้านหน้าให้เลขสวยงาม
       const format = (val) => val.toString().padStart(2, '0');
       
-      // ถ้าน้อยกว่า 1 วัน ไม่ต้องโชว์ Day
-      setTimeLeft(`${format(h)}h ${format(m)}m ${format(s)}s`);
+      if (d > 0) {
+        setTimeLeft(`${d}d ${format(h)}h ${format(m)}m ${format(s)}s`);
+      } else {
+        setTimeLeft(`${format(h)}h ${format(m)}m ${format(s)}s`);
+      }
     };
 
     calculateTimeLeft();
@@ -65,7 +74,7 @@ export default function LeftPanel({ problemData, currentStep }) {
         </p>
         <div className="relative z-10 flex justify-center items-center">
           {/* ✨ ทำให้เวลาที่ใกล้หมด กระพริบเป็นสีแดงได้ถ้าต้องการ */}
-          <p className={`text-3xl font-black tabular-nums tracking-tighter font-mono drop-shadow-[2px_2px_0px_rgba(255,255,255,0.5)] ${timeLeft === '00h 00m 00s' ? 'text-red-600 animate-pulse' : 'text-slate-900'}`}>
+          <p className={`text-2xl sm:text-[1.65rem] font-black tabular-nums tracking-tighter font-mono drop-shadow-[2px_2px_0px_rgba(255,255,255,0.5)] ${timeLeft === '00h 00m 00s' ? 'text-red-600 animate-pulse' : 'text-slate-900'}`}>
             {timeLeft || '00:00:00'}
           </p>
         </div>
